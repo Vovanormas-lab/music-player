@@ -103,9 +103,54 @@ jobs:
             echo "::warning::tool/icon.png или tool/make_icons.py не найдены — иконка по умолчанию"
           fi
 
+      # Сборка с авто-исправлением: если плагинам нужен более новый compileSdk / minSdk,
+      # читаем требуемую версию из ошибки, правим gradle и пробуем снова (до 4 раз).
       - name: Build release APK
         working-directory: app
-        run: flutter build apk --release
+        run: |
+          set -o pipefail
+          OK=0
+          for i in 1 2 3 4; do
+            echo "=== Попытка $i ==="
+            if flutter build apk --release --stacktrace 2>&1 | tee build.log; then OK=1; break; fi
+            CS=$(grep -oE 'compile against version [0-9]+' build.log | grep -oE '[0-9]+' | sort -n | tail -1 || true)
+            MS=$(grep -oE 'cannot be smaller than version [0-9]+' build.log | grep -oE '[0-9]+' | sort -n | tail -1 || true)
+            CHANGED=0
+            if [ -n "$CS" ]; then
+              echo "Плагинам нужен compileSdk $CS"
+              sed -i -E "s/compileSdk *=? *[0-9]+/compileSdk = $CS/" android/app/build.gradle.kts 2>/dev/null || true
+              sed -i -E "s/compileSdk(Version)? +[0-9]+/compileSdk $CS/" android/app/build.gradle 2>/dev/null || true
+              CHANGED=1
+            fi
+            if [ -n "$MS" ]; then
+              echo "Плагинам нужен minSdk $MS"
+              sed -i -E "s/minSdk *=? *[0-9]+/minSdk = $MS/" android/app/build.gradle.kts 2>/dev/null || true
+              sed -i -E "s/minSdkVersion +[0-9]+/minSdkVersion $MS/" android/app/build.gradle 2>/dev/null || true
+              CHANGED=1
+            fi
+            [ "$CHANGED" = "0" ] && break
+          done
+          [ "$OK" = "1" ]
+
+      # Если сборка упала — показываем причину прямо на странице запуска
+      - name: Show the real error
+        if: failure()
+        working-directory: app
+        run: |
+          {
+            echo "## Причина ошибки сборки"
+            echo '```'
+            grep -n -A25 -E "What went wrong|Execution failed|FAILURE:" build.log | head -80 || tail -60 build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -n -A12 "What went wrong" build.log | head -40 || true
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: app/build.log
 
       - name: Upload APK (Artifacts)
         uses: actions/upload-artifact@v4
