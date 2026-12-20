@@ -169,7 +169,7 @@ jobs:
           OK=0
           for i in 1 2 3 4; do
             echo "=== Попытка $i ==="
-            if flutter build apk --release --stacktrace 2>&1 | tee build.log; then OK=1; break; fi
+            if flutter build apk --release -v 2>&1 | tee build.log; then OK=1; break; fi
             CS=$(grep -oE 'compile against version [0-9]+' build.log | grep -oE '[0-9]+' | sort -n | tail -1 || true)
             MS=$(grep -oE 'cannot be smaller than version [0-9]+' build.log | grep -oE '[0-9]+' | sort -n | tail -1 || true)
             CHANGED=0
